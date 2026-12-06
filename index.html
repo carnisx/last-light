@@ -127,7 +127,9 @@ input[type=text]:focus{border-color:#8a5a30}
     <p style="font-size:14px;line-height:2;color:#b0a890">
       You are the last intelligent human on Earth. Explore a randomly generated, abandoned city.<br>
       You start with <b style="color:#c04a30">nothing</b> — search houses for weapons, tools, food and medicine.<br>
-      Each house has a <b style="color:#d8a04a">livability rating from 1 to 10</b>: the higher the rating, the better the loot. Some houses are not empty…<br><br>
+      Each house has a <b style="color:#d8a04a">livability rating from 1 to 10</b>: the higher the rating, the better the loot. Some houses are not empty…<br>
+      <b style="color:#d8a04a">Bare fists</b> can smash windows, debris — and even walls. Windows are low enough to climb through.<br>
+      The city has <b style="color:#d8a04a">districts</b>: residential streets, overgrown parks with hills, industrial yards and ruined downtown towers.<br><br>
       <b style="color:#d8a04a">WASD</b> move · <b style="color:#d8a04a">SHIFT</b> sprint · <b style="color:#d8a04a">SPACE</b> jump · <b style="color:#d8a04a">Mouse</b> look<br>
       <b style="color:#d8a04a">LMB</b> attack / use tool · <b style="color:#d8a04a">RMB</b> eat food / place block (sandbox)<br>
       <b style="color:#d8a04a">E</b> loot containers · <b style="color:#d8a04a">TAB</b> inventory · <b style="color:#d8a04a">1–9 / wheel</b> hotbar<br>
@@ -302,6 +304,31 @@ function buildTextures(){
     }
     speckle(g,s,700,'#2a1c0e','#8a6a42');
   },1);
+  TEX.grass=makeTex(256,(g,s)=>{
+    g.fillStyle='#59603a';g.fillRect(0,0,s,s);
+    speckle(g,s,2400,'#3c4423','#7c8048');
+    for(let i=0;i<420;i++){
+      g.strokeStyle='rgba('+(70+Math.random()*40)+','+(85+Math.random()*35)+',40,'+(Math.random()*.45+.2)+')';
+      g.lineWidth=1;
+      const x=Math.random()*s,y=Math.random()*s;
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+(Math.random()-.5)*5,y-3-Math.random()*6);g.stroke();
+    }
+    for(let i=0;i<9;i++){
+      g.fillStyle='rgba(96,88,66,'+(Math.random()*.16+.06)+')';
+      g.beginPath();g.ellipse(Math.random()*s,Math.random()*s,10+Math.random()*26,6+Math.random()*14,Math.random()*3,0,6.3);g.fill();
+    }
+  },6);
+  TEX.tuft=makeTex(128,(g,s)=>{
+    g.clearRect(0,0,s,s);
+    for(let i=0;i<26;i++){
+      const x=s/2+(Math.random()-.5)*s*.6;
+      g.strokeStyle='rgba('+(74+Math.random()*46)+','+(92+Math.random()*40)+','+(34+Math.random()*22)+',.95)';
+      g.lineWidth=2+Math.random()*2;
+      g.beginPath();g.moveTo(x,s);
+      g.quadraticCurveTo(x+(Math.random()-.5)*22,s*.5,x+(Math.random()-.5)*40,s*(.1+Math.random()*.4));
+      g.stroke();
+    }
+  },1);
 }
 function std(o){const m=new THREE.MeshStandardMaterial(o);m.envMapIntensity=.35;return m}
 const MAT={};
@@ -329,6 +356,10 @@ function buildMaterials(){
   MAT.trunk=std({color:0x4a3a2a,roughness:.95});
   MAT.branch=std({color:0x3e3226,roughness:.95});
   MAT.foliage=std({color:0x3a4028,roughness:.95});
+  MAT.grass=std({map:TEX.grass,roughness:.95});
+  MAT.tuft=new THREE.MeshStandardMaterial({map:TEX.tuft,transparent:true,alphaTest:.35,side:THREE.DoubleSide,roughness:1});
+  MAT.tuft.envMapIntensity=.25;
+  MAT.ship=std({color:0x7a4a30,roughness:.7,metalness:.35});
 }
 const randMat=t=>t[Math.floor(Math.random()*t.length)];
 
@@ -357,7 +388,11 @@ const GradeShader={
 const skyVert=`varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
 const skyFrag=`
   varying vec3 vP;
-  uniform vec3 topC,midC,botC,sunDir;uniform float sunI;
+  uniform vec3 topC,midC,botC,sunDir;uniform float sunI,time,cloudAmt;
+  float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+    return mix(mix(hash2(i),hash2(i+vec2(1.0,0.0)),f.x),mix(hash2(i+vec2(0.0,1.0)),hash2(i+vec2(1.0,1.0)),f.x),f.y);}
+  float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*vnoise(p);p*=2.03;a*=0.5;}return v;}
   void main(){
     vec3 dir=normalize(vP);
     float h=dir.y*.5+.5;
@@ -367,8 +402,44 @@ const skyFrag=`
     col+=vec3(1.0,.72,.42)*pow(s,420.0)*sunI*4.0;
     col+=vec3(1.0,.6,.32)*pow(s,10.0)*sunI*.3;
     col+=vec3(.9,.5,.3)*pow(max(1.0-abs(dir.y)*6.0,0.0),2.0)*sunI*.06;
+    if(dir.y>.015){
+      vec2 cuv=dir.xz/(dir.y+.28)*1.5+vec2(time*.006,time*.0023);
+      float cl=fbm(cuv);
+      float cov=smoothstep(.5,.8,cl)*cloudAmt*smoothstep(.015,.13,dir.y);
+      vec3 cc=mix(vec3(.30,.31,.36),vec3(1.04,1.0,.93),clamp(sunI*1.25,0.0,1.0));
+      cc+=vec3(1.0,.55,.3)*pow(s,6.0)*.4*sunI;
+      col=mix(col,cc,cov*.88);
+    }
     gl_FragColor=vec4(col,1.0);
   }`;
+
+const distCache=new Map();
+function districtAt(bx,bz){
+  const k=bx+','+bz;
+  if(distCache.has(k))return distCache.get(k);
+  const r=rngFor(world.seed,'dist:'+k);
+  const v=r();
+  let d;
+  if(v<.13){
+    const ms=[],n=2+Math.floor(r()*3);
+    for(let i=0;i<n;i++)ms.push({x:bx*B+B/2+(r()-.5)*24,z:bz*B+B/2+(r()-.5)*24,a:1.1+r()*2.2,rr:6+r()*8});
+    d={type:'park',mounds:ms};
+  }
+  else if(v<.25)d={type:'industrial'};
+  else if(v<.34)d={type:'downtown'};
+  else d={type:'city'};
+  distCache.set(k,d);
+  return d;
+}
+function groundH(x,z){
+  const bx=Math.floor(x/B),bz=Math.floor(z/B);
+  const d=districtAt(bx,bz);
+  if(d.type!=='park')return 0;
+  let h=0;
+  for(const m of d.mounds){const dx=x-m.x,dz=z-m.z;h+=m.a*Math.exp(-(dx*dx+dz*dz)/(m.rr*m.rr))}
+  const lx=x-bx*B,lz=z-bz*B;
+  return h*clamp(Math.min(lx,B-lx,lz,B-lz)/7,0,1);
+}
 
 function initThree(){
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
@@ -398,7 +469,7 @@ function initThree(){
   camera.add(flash);flash.position.set(0,0,0);
   flashTarget=new THREE.Object3D();flashTarget.position.set(0,0,-5);camera.add(flashTarget);flash.target=flashTarget;
   scene.add(camera);
-  skyU={topC:{value:new THREE.Color(0x0c0e14)},midC:{value:new THREE.Color(0x7a4a30)},botC:{value:new THREE.Color(0x2a2018)},sunDir:{value:new THREE.Vector3(0,1,0)},sunI:{value:0}};
+  skyU={topC:{value:new THREE.Color(0x0c0e14)},midC:{value:new THREE.Color(0x7a4a30)},botC:{value:new THREE.Color(0x2a2018)},sunDir:{value:new THREE.Vector3(0,1,0)},sunI:{value:0},time:{value:0},cloudAmt:{value:.45}};
   skyMesh=new THREE.Mesh(new THREE.SphereGeometry(500,32,18),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:skyU,vertexShader:skyVert,fragmentShader:skyFrag}));
   scene.add(skyMesh);
   ground=new THREE.Mesh(new THREE.PlaneGeometry(1536,1536),MAT.asphalt);
@@ -410,6 +481,7 @@ function initThree(){
   dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xb0a890,size:.06,transparent:true,opacity:.45}));
   scene.add(dust);
   composer=new EffectComposer(renderer);
+  if(renderer.capabilities.isWebGL2){composer.renderTarget1.samples=4;composer.renderTarget2.samples=4}
   composer.addPass(new RenderPass(scene,camera));
   bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.38,.75,.82);
   composer.addPass(bloomPass);
@@ -489,7 +561,7 @@ function addCyl(group,colliders,x,y,z,r,h,mat,solid=true){
   return m;
 }
 
-function wallWithGaps(group,colliders,axis,fixed,from,to,y,h,thick,mat,gaps){
+function wallWithGaps(group,colliders,axis,fixed,from,to,y,h,thick,mat,gaps,brk,bid){
   const segs=[];let cur=from;
   const sorted=gaps.slice().sort((a,b)=>a[0]-b[0]);
   for(const g of sorted){
@@ -497,18 +569,24 @@ function wallWithGaps(group,colliders,axis,fixed,from,to,y,h,thick,mat,gaps){
     cur=Math.max(cur,g[1]);
   }
   if(cur<to)segs.push([cur,to]);
+  let wi=0;
+  const reg=m=>{
+    if(!brk||!m)return;
+    m.userData.breakable={hp:12,item:'brick',id:bid+'w'+(wi++),label:'wall section'};
+    brk.push(m);
+  };
   for(const s of segs){
     const len=s[1]-s[0],mid=(s[0]+s[1])/2;
     if(len<=.05)continue;
-    if(axis==='x')addBox(group,colliders,mid,y,fixed,len,h,thick,mat);
-    else addBox(group,colliders,fixed,y,mid,thick,h,len,mat);
+    if(axis==='x')reg(addBox(group,colliders,mid,y,fixed,len,h,thick,mat));
+    else reg(addBox(group,colliders,fixed,y,mid,thick,h,len,mat));
   }
   for(const g of sorted){
     const len=g[1]-g[0],mid=(g[0]+g[1])/2;
     if(g[2]<h-.1){
       const ly=y+g[2],lh=h-g[2];
-      if(axis==='x')addBox(group,colliders,mid,ly,fixed,len,lh,thick,mat);
-      else addBox(group,colliders,fixed,ly,mid,thick,lh,len,mat);
+      if(axis==='x')reg(addBox(group,colliders,mid,ly,fixed,len,lh,thick,mat));
+      else reg(addBox(group,colliders,fixed,ly,mid,thick,lh,len,mat));
     }
   }
 }
@@ -535,8 +613,6 @@ function makeRoof(group,hx,hz,w,d,yBase,mat,rng){
     } else {
       p.position.set(hx+off,yBase+rise/2,hz);
       p.rotation.z=rot;
-      p.rotation.y=Math.PI/2;
-      p.rotation.order='YZX';
     }
     return p;
   };
@@ -550,7 +626,7 @@ function makeRoof(group,hx,hz,w,d,yBase,mat,rng){
   for(const sx of [-1,1]){
     const t=new THREE.Mesh(triG,tm);
     if(alongX){t.position.set(hx+sx*(pw/2+.15),yBase,hz);t.rotation.y=sx*Math.PI/2}
-    else{t.position.set(hx,yBase,hz+sx*(pw/2+.15))}
+    else{t.position.set(hx,yBase,hz+sx*(pw/2+.15));t.rotation.y=Math.PI/2}
     t.castShadow=true;
     group.add(t);
   }
@@ -568,21 +644,20 @@ function makePorch(group,colliders,hx,fz,liv){
   addBox(group,null,hx,2.44,fz-1.5,4.9,.14,2.2,MAT.roof);
 }
 
-function makeDeadTree(group,colliders,x,z,rng){
+function makeDeadTree(group,colliders,x,z,rng,y=0){
   const h=2.6+rng()*1.8,r=.09+rng()*.09;
-  addCyl(group,colliders,x,0,z,r,h,MAT.trunk);
+  addCyl(group,colliders,x,y,z,r,h,MAT.trunk);
   const nb=2+Math.floor(rng()*2);
   for(let i=0;i<nb;i++){
     const bl=.8+rng()*1.3;
-    const br=addCyl(group,null,x,0,z,r*.5,bl,MAT.branch,false);
-    br.position.set(x+r*.4,0,z);
-    br.position.y=h*(.5+rng()*.4);
+    const br=addCyl(group,null,x,y,z,r*.5,bl,MAT.branch,false);
+    br.position.set(x+r*.4,y+h*(.5+rng()*.4),z);
     br.rotation.z=(.5+rng()*.7)*(i%2?1:-1);
     br.rotation.y=rng()*6.28;
   }
 }
 
-function makeCar(group,colliders,x,z,rot){
+function makeCar(group,colliders,x,z,rot,y=0){
   const g=new THREE.Group();
   const body=addRBox(g,null,0,0,0,4.2,.72,1.9,randMat([MAT.rust,MAT.metal,MAT.brick2,MAT.dark]),true,.16);
   addRBox(g,null,-.2,.72,0,2.2,.62,1.68,randMat([MAT.dark,MAT.glass]),false,.2);
@@ -590,41 +665,43 @@ function makeCar(group,colliders,x,z,rot){
     const w=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.26,14),MAT.dark);
     w.rotation.z=Math.PI/2;w.position.set(wx,.34,wz);w.castShadow=true;g.add(w);
   }
-  g.position.set(x,0,z);g.rotation.y=rot;
+  g.position.set(x,y,z);g.rotation.y=rot;
   group.add(g);
   const hw=Math.abs(Math.cos(rot))*2.1+Math.abs(Math.sin(rot))*.95;
   const hd=Math.abs(Math.sin(rot))*2.1+Math.abs(Math.cos(rot))*.95;
-  const c={min:new THREE.Vector3(x-hw,0,z-hd),max:new THREE.Vector3(x+hw,1.4,z+hd),mesh:body};
+  const c={min:new THREE.Vector3(x-hw,y,z-hd),max:new THREE.Vector3(x+hw,y+1.4,z+hd),mesh:body};
   body.userData.collider=c;colliders.push(c);
   return g;
 }
 
-function makeRubble(group,colliders,breakables,x,z,rng,id){
+function makeRubble(group,colliders,breakables,x,z,rng,id,y=0){
   const n=2+Math.floor(rng()*4);
   for(let i=0;i<n;i++){
     const s=.4+rng()*1.1;
-    const m=addRBox(group,colliders,x+(rng()-.5)*3.4,s*.28,z+(rng()-.5)*3.4,s,s*.7,s,randMat([MAT.concrete,MAT.concrete2,MAT.brick2,MAT.paper]),i===0,.09);
+    const m=addRBox(group,colliders,x+(rng()-.5)*3.4,y+s*.28,z+(rng()-.5)*3.4,s,s*.7,s,randMat([MAT.concrete,MAT.concrete2,MAT.brick2,MAT.paper]),i===0,.09);
     m.rotation.y=rng()*3;
     m.rotation.z=(rng()-.5)*.2;
   }
-  const pile=addBox(group,colliders,x,0,z,1.4,1,1.4,MAT.concrete2,false);
-  pile.userData.breakable={hp:3,item:'scrap',id};
+  const pile=addBox(group,colliders,x,y,z,1.4,1,1.4,MAT.concrete2,false);
+  pile.userData.breakable={hp:3,item:'scrap',id,label:'debris'};
   breakables.push(pile);
   return pile;
 }
 
-function makeContainer(group,colliders,containers,x,z,kind,rot,liv,id){
+function makeContainer(group,colliders,containers,x,z,kind,rot,liv,id,y=0){
   const g=new THREE.Group();
   let w,d,h,mat,r=.06;
   if(kind==='fridge'){w=.9;d=.8;h=1.9;mat=MAT.paper;r=.09}
   else if(kind==='crate'){w=1.1;d=1.1;h=.8;mat=MAT.wood2;r=.05}
   else if(kind==='toolbox'){w=1;d=.55;h=.5;mat=MAT.rust;r=.08}
   else if(kind==='safe'){w=.7;d=.7;h=.9;mat=MAT.metal;r=.07}
+  else if(kind==='wardrobe'){w=1.1;d=.62;h=2.05;mat=MAT.wood2;r=.05}
+  else if(kind==='shelf'){w=1.7;d=.42;h=1.15;mat=MAT.wood;r=.04}
   else{w=1.2;d=.55;h=1.5;mat=MAT.wood;r=.04}
   const body=addRBox(g,null,0,0,0,w,h,d,mat,true,r);
-  g.position.set(x,0,z);g.rotation.y=rot||0;
+  g.position.set(x,y,z);g.rotation.y=rot||0;
   group.add(g);
-  const c={min:new THREE.Vector3(x-w/2,0,z-d/2),max:new THREE.Vector3(x+w/2,h,z+d/2),mesh:body};
+  const c={min:new THREE.Vector3(x-w/2,y,z-d/2),max:new THREE.Vector3(x+w/2,y+h,z+d/2),mesh:body};
   body.userData.collider=c;colliders.push(c);
   const cont={id,kind,liv,mesh:body,looted:false};
   body.userData.container=cont;
@@ -641,8 +718,96 @@ function furnishHouse(group,colliders,containers,breakables,hx,hz,w,d,liv,rng,ck
   addRBox(group,null,hx-w*.3,.5,hz+d*.28,1.7,.2,2.4,MAT.paper,false,.09);
   addRBox(group,colliders,hx+w*.28,0,hz-d*.05,1.5,.78,.9,MAT.wood,true,.06);
   if(liv>=5)addRBox(group,null,hx+w*.28,.78,hz-d*.05,.5,.16,.4,MAT.paper,false,.05);
+  if(rng()<.55)makeContainer(group,colliders,containers,hx-w*.2,hz-d*.28,'shelf',0,liv,ck+':c'+baseId+'4');
+  if(rng()<.45)makeContainer(group,colliders,containers,hx+w*.42,hz+d*.3,'wardrobe',Math.PI/2,liv,ck+':c'+baseId+'5');
   if(rng()<.6)makeRubble(group,colliders,breakables,hx+(rng()-.5)*w*.5,hz+(rng()-.5)*d*.4,rng,ck+':f'+baseId);
   if(liv<=3&&rng()<.5)addBox(group,null,hx+(rng()-.5)*w*.5,0,hz+d*.1,.9,.9,.9,MAT.blood,false);
+}
+
+function genPark(group,colliders,containers,spawns,breakables,cx,cz,inner,rng,ck){
+  const geo=new THREE.PlaneGeometry(inner,inner,16,16);
+  geo.rotateX(-Math.PI/2);
+  const pa=geo.attributes.position;
+  for(let i=0;i<pa.count;i++)pa.setY(i,groundH(cx+pa.getX(i),cz+pa.getZ(i))+.02);
+  geo.computeVertexNormals();
+  const ter=new THREE.Mesh(geo,MAT.grass);
+  ter.position.set(cx,0,cz);
+  ter.receiveShadow=true;
+  group.add(ter);
+  for(let i=0;i<14;i++){
+    const x=cx+(rng()-.5)*inner*.85,z=cz+(rng()-.5)*inner*.85,gy=groundH(x,z);
+    for(const a of [0,Math.PI/2]){
+      const p=new THREE.Mesh(new THREE.PlaneGeometry(1,.6),MAT.tuft);
+      p.position.set(x,gy+.28,z);p.rotation.y=a+rng();
+      group.add(p);
+    }
+  }
+  const n=3+Math.floor(rng()*4);
+  for(let i=0;i<n;i++){
+    const x=cx+(rng()-.5)*inner*.8,z=cz+(rng()-.5)*inner*.8;
+    makeDeadTree(group,colliders,x,z,rng,groundH(x,z));
+  }
+  for(let i=0;i<3;i++){
+    const x=cx+(rng()-.5)*inner*.7,z=cz+(rng()-.5)*inner*.7,gy=groundH(x,z);
+    addBox(group,colliders,x,gy,z,2.2,.5,.55,MAT.wood2);
+    addCyl(group,null,x-1,gy,z-.18,.07,.48,MAT.wood2,false);
+    addCyl(group,null,x+1,gy,z-.18,.07,.48,MAT.wood2,false);
+  }
+  if(rng()<.75)makeContainer(group,colliders,containers,cx+(rng()-.5)*16,cz+(rng()-.5)*16,'crate',rng()*3,2+Math.floor(rng()*5),ck+':pc0',groundH(cx,cz));
+  if(rng()<.5)makeRubble(group,colliders,breakables,cx+(rng()-.5)*14,cz+(rng()-.5)*14,rng,ck+':pr0',groundH(cx,cz));
+  if(rng()<.55)makeCar(group,colliders,cx+(rng()-.5)*20,cz+(rng()-.5)*20,rng()*6.28,groundH(cx,cz));
+  spawns.push(new THREE.Vector3(cx,groundH(cx,cz),cz));
+}
+
+function genIndustrial(group,colliders,containers,spawns,breakables,cx,cz,inner,ox,oz,rng,ck){
+  const hw=14+rng()*8,hd=12+rng()*8,hgt=5.2;
+  const wx=cx+(rng()-.5)*6,wz=cz+(rng()-.5)*6;
+  const wm=rng()<.5?MAT.concrete2:MAT.brick2;
+  const dw=4;
+  addBox(group,colliders,wx-(hw+dw)/4,0,wz-hd/2,(hw-dw)/2,hgt,.3,wm);
+  addBox(group,colliders,wx+(hw+dw)/4,0,wz-hd/2,(hw-dw)/2,hgt,.3,wm);
+  addBox(group,colliders,wx,hgt-1.4,wz-hd/2,dw,1.4,.3,wm);
+  addBox(group,colliders,wx,0,wz+hd/2,hw,hgt,.3,wm);
+  addBox(group,colliders,wx-hw/2,0,wz,.3,hgt,hd,wm);
+  addBox(group,colliders,wx+hw/2,0,wz,.3,hgt,hd,wm);
+  const rpr=rng();
+  if(rpr<.7)addBox(group,null,wx,hgt,wz,hw+.5,.28,hd*.5,MAT.concrete2);
+  if(rpr<.4)addBox(group,null,wx,hgt,wz+hd*.25,hw*.5,.28,hd*.5,MAT.concrete2);
+  makeContainer(group,colliders,containers,wx-hw*.25,wz-hd*.2,'toolbox',rng()*3,4+Math.floor(rng()*4),ck+':ic0');
+  makeContainer(group,colliders,containers,wx+hw*.2,wz+hd*.15,'crate',rng()*3,3+Math.floor(rng()*4),ck+':ic1');
+  if(rng()<.6)makeContainer(group,colliders,containers,wx+hw*.3,wz-hd*.3,'safe',rng()*3,5+Math.floor(rng()*4),ck+':ic2');
+  for(let i=0;i<4;i++)if(rng()<.7)addCyl(group,colliders,wx+(rng()-.5)*hw*.7,0,wz+(rng()-.5)*hd*.7,.42,1.1,rng()<.5?MAT.rust:MAT.metal);
+  const ns=2+Math.floor(rng()*3);
+  for(let i=0;i<ns;i++){
+    const x=cx+(rng()-.5)*(inner-16),z=cz+(rng()-.5)*(inner-16);
+    const layers=1+Math.floor(rng()*2),cm=randMat([MAT.rust,MAT.metal,MAT.ship]);
+    for(let j=0;j<layers;j++)addRBox(group,colliders,x+(rng()-.5)*.3,j*2.62,z+(rng()-.5)*.3,6.1,2.6,2.5,cm,j===0,.12);
+  }
+  if(rng()<.6)makeRubble(group,colliders,breakables,cx+(rng()-.5)*inner*.5,cz+(rng()-.5)*inner*.5,rng,ck+':ir0');
+  if(rng()<.5)makeDeadTree(group,colliders,ox+6+rng()*4,oz+6+rng()*4,rng);
+  spawns.push(new THREE.Vector3(wx+dw,0,wz-hd/2-3));
+}
+
+function genDowntown(group,colliders,containers,spawns,breakables,cx,cz,inner,rng,ck){
+  const tw=10+rng()*8,td=10+rng()*8,floors=2+Math.floor(rng()*3),fh=3.4;
+  const wx=cx+(rng()-.5)*6,wz=cz+(rng()-.5)*6;
+  const wm=rng()<.5?MAT.concrete:MAT.brick2;
+  for(let f=0;f<floors;f++){
+    const y=f*fh;
+    addBox(group,colliders,wx,y,wz,tw,.28,td,MAT.concrete2);
+    for(const px of [-1,1])for(const pz of [-1,1])
+      addBox(group,colliders,wx+px*(tw/2-.45),y,wz+pz*(td/2-.45),.9,fh,.9,wm);
+    wallWithGaps(group,colliders,'x',wz-td/2,wx-tw/2,wx+tw/2,y+.28,fh-.28,.35,wm,[[wx-1.7,wx+1.7,1.1]],breakables,ck+':t'+f+'a');
+    wallWithGaps(group,colliders,'x',wz+td/2,wx-tw/2,wx+tw/2,y+.28,fh-.28,.35,wm,[[wx-1.7,wx+1.7,1.1]],breakables,ck+':t'+f+'b');
+    wallWithGaps(group,colliders,'z',wx-tw/2,wz-td/2,wz+td/2,y+.28,fh-.28,.35,wm,rng()<.5?[[wz-1.7,wz+1.7,1.1]]:[],breakables,ck+':t'+f+'c');
+  }
+  addBox(group,null,wx,floors*fh,wz,tw+.6,.3,td+.6,MAT.concrete2);
+  if(rng()<.7)addRBox(group,null,wx+(rng()-.5)*tw*.4,floors*fh+.3,wz+(rng()-.5)*td*.4,1.6,1,1.2,MAT.concrete2,false,.08);
+  makeRubble(group,colliders,breakables,wx+tw/2+2.2,wz,rng,ck+':tr0');
+  makeRubble(group,colliders,breakables,wx-tw/2-2,wz+3,rng,ck+':tr1');
+  if(rng()<.65)makeContainer(group,colliders,containers,wx+2.5,wz-3,rng()<.5?'crate':'toolbox',rng()*3,3+Math.floor(rng()*5),ck+':tc0');
+  if(rng()<.5)makeCar(group,colliders,wx+tw/2+5,wz-4,rng()*6.28);
+  spawns.push(new THREE.Vector3(wx,0,wz-td/2-4));
 }
 
 function genBlock(bx,bz){
@@ -653,7 +818,6 @@ function genBlock(bx,bz){
   const ox=bx*B,oz=bz*B;
   const inner=B-ROADHALF*2;
   const cx=ox+B/2,cz=oz+B/2;
-  addBox(group,colliders,cx,-.02,cz,inner+.4,.18,inner+.4,MAT.sidewalk);
   for(let i=0;i<10;i++){
     const dx=ox+4+i*4.2;
     const d1=new THREE.Mesh(new THREE.PlaneGeometry(.35,2.6),MAT.dash);
@@ -673,60 +837,75 @@ function genBlock(bx,bz){
     const lamp=addBox(group,null,lx,4.35,lz-1.8,.5,.12,.3,MAT.lampGlow,false);
     lamp.rotation.y=0;
   }
-  const r=rng();
-  if(r<.78){
-    const w=15+rng()*12,d=15+rng()*12;
-    const hx=cx+(rng()-.5)*(inner-w-4)*.5,hz=cz+(rng()-.5)*(inner-d-4)*.5;
-    const liv=1+Math.floor(rng()*10);
-    const floors=rng()<.35?2:1;
-    const wallMats=[MAT.concrete,MAT.brick,MAT.concrete2,MAT.brick2];
-    const wm=wallMats[Math.floor(rng()*wallMats.length)];
-    const hgt=3.1;
-    addBox(group,colliders,hx,0,hz,w,.22,d,MAT.interior);
-    const doorW=1.6,winW=1.8,winY=1.35;
-    const fz=hz-d/2;
-    wallWithGaps(group,colliders,'x',fz,hx-w/2,hx+w/2,0,hgt,.35,wm,[[hx-doorW/2,hx+doorW/2,2.2]]);
-    wallWithGaps(group,colliders,'x',hz+d/2,hx-w/2,hx+w/2,0,hgt,.35,wm,[[hx-winW/2,hx+winW/2,winY],[hx+1,hx+1+winW,winY]]);
-    wallWithGaps(group,colliders,'z',hx-w/2,hz-d/2,hz+d/2,0,hgt,.35,wm,rng()<.5?[[hz-.9,hz+.9,winY]]:[]);
-    wallWithGaps(group,colliders,'z',hx+w/2,hz-d/2,hz+d/2,0,hgt,.35,wm,[[hz-2.2,hz-2.2+winW,winY]]);
-    if(liv>=4&&rng()<.55)makePorch(group,colliders,hx,fz,liv);
-    makeRoof(group,hx,hz,w,d,hgt+.22,wm,rng);
-    if(floors===2){
-      wallWithGaps(group,colliders,'x',hz+d/2-.35,hx-w/2+1,hx+w/2-1,hgt+.5,hgt,.3,wm,[[hx-1.2,hx+1.2,winY]]);
-      addBox(group,colliders,hx,hgt+.5,hz-d/2+2.4,1.6,hgt,3,MAT.wood2);
-    }
-    for(const gx of [hx-winW/2-.2,hx+winW/2+.2]){
-      const gm=(liv>=8&&rng()<.6)?MAT.winLit:MAT.glass;
-      const gl=addBox(group,null,gx,winY,fz,winW*.9,1.3,.06,gm,false);
-      if(rng()<.5)gl.visible=false;
-    }
-    furnishHouse(group,colliders,containers,breakables,hx,hz,w,d,liv,rng,ck,'1');
-    houses.push({min:new THREE.Vector3(hx-w/2,0,hz-d/2),max:new THREE.Vector3(hx+w/2,hgt+2,hz+d/2),liv});
-    const sn=1+Math.floor(rng()*2);
-    for(let i=0;i<sn;i++)spawns.push(new THREE.Vector3(hx+(rng()-.5)*w,0,fz-3-rng()*4));
-  } else if(r<.9){
-    const n=2+Math.floor(rng()*3);
-    for(let i=0;i<n;i++){
-      const rw=8+rng()*10,rd=8+rng()*10;
-      const rx=cx+(rng()-.5)*(inner-rw),rz=cz+(rng()-.5)*(inner-rd);
-      const rh=3+rng()*8;
-      addBox(group,colliders,rx,0,rz,rw,rh,rd,randMat([MAT.concrete2,MAT.brick2]));
-      makeRubble(group,colliders,breakables,rx+rw/2+2,rz,rng,ck+':r'+i);
-    }
-    if(rng()<.6)makeCar(group,colliders,cx+(rng()-.5)*20,oz+ROADHALF+3,rng()*6.28);
-    if(rng()<.7)makeDeadTree(group,colliders,cx+(rng()-.5)*inner*.6,cz+(rng()-.5)*inner*.6,rng);
-    spawns.push(new THREE.Vector3(cx,0,cz));
+  const dist=districtAt(bx,bz);
+  if(dist.type==='park'){
+    genPark(group,colliders,containers,spawns,breakables,cx,cz,inner,rng,ck);
   } else {
-    const nc=1+Math.floor(rng()*3);
-    for(let i=0;i<nc;i++)makeCar(group,colliders,cx+(rng()-.5)*(inner-8),cz+(rng()-.5)*(inner-8),rng()*6.28);
-    makeRubble(group,colliders,breakables,cx+(rng()-.5)*10,cz+(rng()-.5)*10,rng,ck+':r0');
-    if(rng()<.5)makeRubble(group,colliders,breakables,cx+(rng()-.5)*14,cz+(rng()-.5)*14,rng,ck+':r1');
-    if(rng()<.4)makeContainer(group,colliders,containers,cx+(rng()-.5)*12,cz+(rng()-.5)*12,'crate',rng()*3,1+Math.floor(rng()*4),ck+':c0');
-    for(let i=0;i<2;i++)if(rng()<.6)makeDeadTree(group,colliders,cx+(rng()-.5)*inner*.7,cz+(rng()-.5)*inner*.7,rng);
-    spawns.push(new THREE.Vector3(cx+(rng()-.5)*10,0,cz+(rng()-.5)*10));
-    if(rng()<.5){
-      addCyl(group,colliders,cx+6,0,cz+6,.12,3.4,MAT.wood);
-      addBox(group,null,cx+6,3.4,cz+6,3.4,.15,.5,MAT.wood2,false);
+    addBox(group,colliders,cx,-.02,cz,inner+.4,.12,inner+.4,MAT.sidewalk);
+    if(dist.type==='industrial'){
+      genIndustrial(group,colliders,containers,spawns,breakables,cx,cz,inner,ox,oz,rng,ck);
+    } else if(dist.type==='downtown'){
+      genDowntown(group,colliders,containers,spawns,breakables,cx,cz,inner,rng,ck);
+    } else {
+    const r=rng();
+    if(r<.78){
+      const w=15+rng()*12,d=15+rng()*12;
+      const hx=cx+(rng()-.5)*(inner-w-4)*.5,hz=cz+(rng()-.5)*(inner-d-4)*.5;
+      const liv=1+Math.floor(rng()*10);
+      const floors=rng()<.35?2:1;
+      const wallMats=[MAT.concrete,MAT.brick,MAT.concrete2,MAT.brick2];
+      const wm=wallMats[Math.floor(rng()*wallMats.length)];
+      const hgt=3.1;
+      addBox(group,colliders,hx,0,hz,w,.22,d,MAT.interior);
+      const doorW=2.1,winW=1.8,winY=1.05;
+      const fz=hz-d/2;
+      wallWithGaps(group,colliders,'x',fz,hx-w/2,hx+w/2,0,hgt,.35,wm,[[hx-doorW/2,hx+doorW/2,2.2]],breakables,ck+':h1a');
+      const backGaps=rng()<.6?[[hx-.95,hx+.95,2.2],[hx+winW*.8,hx+winW*.8+winW,winY]]:[[hx-winW/2,hx+winW/2,winY],[hx+1,hx+1+winW,winY]];
+      wallWithGaps(group,colliders,'x',hz+d/2,hx-w/2,hx+w/2,0,hgt,.35,wm,backGaps,breakables,ck+':h1b');
+      wallWithGaps(group,colliders,'z',hx-w/2,hz-d/2,hz+d/2,0,hgt,.35,wm,rng()<.5?[[hz-.9,hz+.9,winY]]:(rng()<.45?[[hz-.95,hz+.95,2.2]]:[]),breakables,ck+':h1c');
+      const rightGaps=rng()<.35?[[hz-2.4,hz-2.4+winW,winY],[hz+.9,hz+.9+doorW,2.2]]:[[hz-2.2,hz-2.2+winW,winY]];
+      wallWithGaps(group,colliders,'z',hx+w/2,hz-d/2,hz+d/2,0,hgt,.35,wm,rightGaps,breakables,ck+':h1d');
+      if(liv>=4&&rng()<.7)makePorch(group,colliders,hx,fz,liv);
+      if(floors===2){
+        wallWithGaps(group,colliders,'x',hz+d/2-.35,hx-w/2+1,hx+w/2-1,hgt+.5,hgt,.3,wm,[[hx-1.2,hx+1.2,winY]],breakables,ck+':h1e');
+      }
+      makeRoof(group,hx,hz,w,d,floors===2?hgt*2+.72:hgt+.22,wm,rng);
+      let gi=0;
+      for(const gx of [hx-winW/2-.2,hx+winW/2+.2]){
+        const gm=(liv>=8&&rng()<.6)?MAT.winLit:MAT.glass;
+        const gl=addBox(group,null,gx,winY,fz,winW*.9,1.3,.06,gm,false);
+        if(rng()<.35)gl.visible=false;
+        else{gl.userData.breakable={hp:1,item:'scrap',id:ck+':g1'+(gi++),label:'window'};breakables.push(gl)}
+      }
+      furnishHouse(group,colliders,containers,breakables,hx,hz,w,d,liv,rng,ck,'1');
+      houses.push({min:new THREE.Vector3(hx-w/2,0,hz-d/2),max:new THREE.Vector3(hx+w/2,(floors===2?hgt*2:hgt)+2,hz+d/2),liv});
+      const sn=1+Math.floor(rng()*2);
+      for(let i=0;i<sn;i++)spawns.push(new THREE.Vector3(hx+(rng()-.5)*w,0,fz-3-rng()*4));
+    } else if(r<.9){
+      const n=2+Math.floor(rng()*3);
+      for(let i=0;i<n;i++){
+        const rw=8+rng()*10,rd=8+rng()*10;
+        const rx=cx+(rng()-.5)*(inner-rw),rz=cz+(rng()-.5)*(inner-rd);
+        const rh=3+rng()*8;
+        addBox(group,colliders,rx,0,rz,rw,rh,rd,randMat([MAT.concrete2,MAT.brick2]));
+        makeRubble(group,colliders,breakables,rx+rw/2+2,rz,rng,ck+':r'+i);
+      }
+      if(rng()<.6)makeCar(group,colliders,cx+(rng()-.5)*20,oz+ROADHALF+3,rng()*6.28);
+      if(rng()<.7)makeDeadTree(group,colliders,cx+(rng()-.5)*inner*.6,cz+(rng()-.5)*inner*.6,rng);
+      spawns.push(new THREE.Vector3(cx,0,cz));
+    } else {
+      const nc=1+Math.floor(rng()*3);
+      for(let i=0;i<nc;i++)makeCar(group,colliders,cx+(rng()-.5)*(inner-8),cz+(rng()-.5)*(inner-8),rng()*6.28);
+      makeRubble(group,colliders,breakables,cx+(rng()-.5)*10,cz+(rng()-.5)*10,rng,ck+':r0');
+      if(rng()<.5)makeRubble(group,colliders,breakables,cx+(rng()-.5)*14,cz+(rng()-.5)*14,rng,ck+':r1');
+      if(rng()<.4)makeContainer(group,colliders,containers,cx+(rng()-.5)*12,cz+(rng()-.5)*12,'crate',rng()*3,1+Math.floor(rng()*4),ck+':c0');
+      for(let i=0;i<2;i++)if(rng()<.6)makeDeadTree(group,colliders,cx+(rng()-.5)*inner*.7,cz+(rng()-.5)*inner*.7,rng);
+      spawns.push(new THREE.Vector3(cx+(rng()-.5)*10,0,cz+(rng()-.5)*10));
+      if(rng()<.5){
+        addCyl(group,colliders,cx+6,0,cz+6,.12,3.4,MAT.wood);
+        addBox(group,null,cx+6,3.4,cz+6,3.4,.15,.5,MAT.wood2,false);
+      }
+    }
     }
   }
   for(const [id,blk] of placed){
@@ -737,7 +916,12 @@ function genBlock(bx,bz){
     }
   }
   for(const c of containers){if(looted.has(c.id)){c.looted=true;c.mesh.material=MAT.lootOpen}}
-  for(const br of breakables){if(broken.has(br.userData.breakable.id))br.visible=false}
+  for(const br of breakables){
+    if(broken.has(br.userData.breakable.id)){
+      br.visible=false;
+      if(br.userData.collider){const i2=colliders.indexOf(br.userData.collider);if(i2>=0)colliders.splice(i2,1)}
+    }
+  }
   scene.add(group);
   return {group,colliders,containers,spawns,breakables,houses};
 }
@@ -775,8 +959,16 @@ function moveAxis(pos,vel,delta,axis,colliders){
   pos[axis]+=delta;
   for(const c of colliders){
     if(pos.x-PR<c.max.x&&pos.x+PR>c.min.x&&pos.y<c.max.y&&pos.y+PH>c.min.y&&pos.z-PR<c.max.z&&pos.z+PR>c.min.z){
-      if(axis==='x')pos.x=delta>0?c.min.x-PR-.001:c.max.x+PR+.001;
-      else if(axis==='z')pos.z=delta>0?c.min.z-PR-.001:c.max.z+PR+.001;
+      if(axis==='x'){
+        const step=c.max.y-pos.y;
+        if(step>0&&step<=.38&&vel.y<=.01){pos.y=c.max.y;player.onGround=true;continue}
+        pos.x=delta>0?c.min.x-PR-.001:c.max.x+PR+.001;
+      }
+      else if(axis==='z'){
+        const step=c.max.y-pos.y;
+        if(step>0&&step<=.38&&vel.y<=.01){pos.y=c.max.y;player.onGround=true;continue}
+        pos.z=delta>0?c.min.z-PR-.001:c.max.z+PR+.001;
+      }
       else{
         if(delta<=0){pos.y=c.max.y;vel.y=0;player.onGround=true}
         else{pos.y=c.min.y-PH-.001;vel.y=0}
@@ -808,7 +1000,8 @@ function updatePlayer(dt){
   moveAxis(player.pos,player.vel,player.vel.x*dt,'x',colliders);
   moveAxis(player.pos,player.vel,player.vel.z*dt,'z',colliders);
   moveAxis(player.pos,player.vel,player.vel.y*dt,'y',colliders);
-  if(player.pos.y<=0){player.pos.y=0;player.vel.y=0;player.onGround=true}
+  const gh=groundH(player.pos.x,player.pos.z);
+  if(player.pos.y<=gh){player.pos.y=gh;player.vel.y=0;player.onGround=true}
   if(player.vel.y===0&&prevY<-13&&world.mode!=='freeroam'&&world.mode!=='sandbox'){
     const dmg=Math.floor((-prevY-13)*4);
     if(dmg>0)damagePlayer(dmg,'the fall');
@@ -950,8 +1143,9 @@ class Zombie{
     };
     tryMove('x',mv.x*sp*dt);
     tryMove('z',mv.z*sp*dt);
-    if(p.y>0)p.y-=GRAV*dt*.6;
-    if(p.y<0)p.y=0;
+    p.y-=GRAV*dt*.6;
+    const zg=groundH(p.x,p.z);
+    if(p.y<zg)p.y=zg;
     const t=performance.now()/1000*(this.chasing?8:3);
     this.legL.rotation.x=Math.sin(t)*.55;
     this.legR.rotation.x=-Math.sin(t)*.55;
@@ -980,7 +1174,7 @@ function spawnTick(dt){
 
 function rollLoot(kind,liv,rand){
   const out={};
-  const n=2+Math.floor(rand()*3);
+  const n=3+Math.floor(rand()*3);
   let table=[
     ['scrap',5,1,4],['wood',4,1,3],['ammo',2+liv*.4,3,8],['canned',3,1,2],['water',3,1,2],
     ['bandage',2,1,2],['metal',2,1,2],['brick',1,2,4],['flashlight',.8,1,1],
@@ -1097,8 +1291,8 @@ function attack(){
     renderHotbar();
     return;
   }
-  const dmg=it?it.dmg:6,range=it?it.range:2.2;
-  gunCd=it?it.rate:.5;
+  const dmg=it?it.dmg:8,range=it?it.range:2.3;
+  gunCd=it?it.rate:.42;
   swingT=0;
   sfx('swing');
   const hit=raycastAll(range);
@@ -1161,8 +1355,19 @@ function buildViewWeapon(){
   if(viewWeapon){camera.remove(viewWeapon);viewWeapon=null}
   const slot=inv[hotIdx];
   const it=slot?ITEMS[slot.id]:null;
-  if(!it||!it.use)return;
+  if(it&&!it.use)return;
   const g=new THREE.Group();
+  if(!it){
+    const skin=std({color:0xb98a63,roughness:.65});
+    const sleeve=std({color:0x4a4438,roughness:.9});
+    const arm=new THREE.Mesh(new RoundedBoxGeometry(.09,.09,.3,2,.03),sleeve);arm.position.set(0,-.02,.06);g.add(arm);
+    const fist=new THREE.Mesh(new RoundedBoxGeometry(.085,.075,.11,2,.03),skin);fist.position.set(0,0,-.1);g.add(fist);
+    g.position.set(.32,-.32,-.5);
+    g.rotation.y=-.15;
+    viewWeapon=g;
+    camera.add(g);
+    return;
+  }
   const dm=std({color:0x2e2e32,roughness:.5,metalness:.4});
   const wm=std({color:0x5a4632,roughness:.7});
   const sm=std({color:0x9a9da2,roughness:.25,metalness:.85});
@@ -1393,6 +1598,7 @@ function startWorld(w){
   broken=new Set(world.broken||[]);
   placed=new Map(world.placed||[]);
   timeOfDay=world.time!==undefined?world.time:.28;
+  distCache.clear();
   inv=new Array(36).fill(null);
   if(world.inv)inv=world.inv;
   hotIdx=world.hotIdx||0;
@@ -1417,7 +1623,7 @@ function startWorld(w){
   $('inv').style.display='none';$('sandbox').style.display='none';$('overlay').style.display='none';
   renderHotbar();updateChunks();
   renderer.domElement.requestPointerLock();
-  toast(world.mode==='hardcore'?'Hardcore: you have nothing, and death is permanent.':'You have nothing. Search the houses for supplies…');
+  toast(world.mode==='hardcore'?'Hardcore: you have nothing, and death is permanent.':'You have nothing. Search the houses for supplies — your fists can break walls…');
 }
 
 function quitToTitle(){
@@ -1452,6 +1658,7 @@ function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(.05,clock?clock.getDelta():.016);
   if(gradePass)gradePass.uniforms.time.value+=dt;
+  if(skyU)skyU.time.value+=dt;
   if(ground){
     ground.position.set(Math.round(player.pos.x/B)*B,0,Math.round(player.pos.z/B)*B);
   }
@@ -1484,7 +1691,7 @@ function animate(){
           label='<b>E</b> — Search '+(c.kind==='fridge'?'refrigerator':c.kind)+(c.looted?' (empty)':'')+' · livability '+c.liv+'/10';
           break;
         }
-        if(o.userData.breakable){label='<b>E</b> — Break debris';break}
+        if(o.userData.breakable){label='<b>E</b> — Break '+(o.userData.breakable.label||'debris');break}
         o=o.parent;
       }
       if(label){inter.innerHTML=label;inter.style.display='block'}
