@@ -18,6 +18,14 @@ h1.logo{font-size:72px;letter-spacing:14px;font-weight:900;color:#d8d4c8;text-sh
 .btn:hover{background:linear-gradient(180deg,#3a332c,#221d18);border-color:#8a5a30;color:#ffcf9a;box-shadow:0 0 18px rgba(200,110,40,.25)}
 .btn.danger:hover{border-color:#a03020;color:#ff8a70;box-shadow:0 0 18px rgba(200,40,20,.3)}
 .btn.small{width:auto;padding:9px 20px;font-size:13px;margin:4px;display:inline-block}
+#gfxRow{margin:14px auto 4px;font-size:11px;letter-spacing:2px;color:#8a8072;text-transform:uppercase}
+#gfxRow b{display:inline-block;padding:7px 14px;margin:0 3px;background:#191613;border:1px solid #3a332a;color:#a89c8a;font-size:12px;letter-spacing:1px;cursor:pointer;transition:all .15s}
+#gfxRow b:hover{border-color:#8a5a30;color:#ffcf9a}
+#gfxRow b.sel{border-color:#d8a04a;color:#ffcf9a;background:#2a2218;box-shadow:0 0 10px rgba(220,160,70,.25)}
+#gfxRowP{margin:10px 0 2px;font-size:11px;letter-spacing:2px;color:#8a8072;text-transform:uppercase}
+#gfxRowP b{display:inline-block;padding:7px 14px;margin:0 3px;background:#191613;border:1px solid #3a332a;color:#a89c8a;font-size:12px;letter-spacing:1px;cursor:pointer;transition:all .15s}
+#gfxRowP b:hover{border-color:#8a5a30;color:#ffcf9a}
+#gfxRowP b.sel{border-color:#d8a04a;color:#ffcf9a;background:#2a2218;box-shadow:0 0 10px rgba(220,160,70,.25)}
 .panel{background:rgba(14,13,11,.92);border:1px solid #3a332a;padding:28px 34px;min-width:520px;max-width:760px;max-height:82vh;overflow-y:auto}
 .panel h2{font-size:22px;letter-spacing:4px;color:#d8d4c8;margin-bottom:18px;text-transform:uppercase;border-bottom:1px solid #3a332a;padding-bottom:10px}
 label{display:block;font-size:12px;letter-spacing:2px;color:#9a8a72;text-transform:uppercase;margin:14px 0 5px}
@@ -139,6 +147,7 @@ input[type=text]:focus{border-color:#8a5a30}
   <div class="tagline">The last intelligent human on Earth</div>
   <div class="btn" id="btnPlay">Play</div>
   <div class="btn" id="btnHow">How to Play</div>
+  <div id="gfxRow">Graphics — <b data-q="low">Low</b><b data-q="medium">Medium</b><b data-q="high">High</b><b data-q="ultra">Ultra</b></div>
   <div id="loadmsg">Loading engine…</div>
 </div>
 
@@ -198,6 +207,7 @@ input[type=text]:focus{border-color:#8a5a30}
     <h2>Paused</h2>
     <div class="btn" id="btnResume">Resume</div>
     <div class="btn" id="btnSaveQuit">Save & Quit to Title</div>
+    <div id="gfxRowP">Graphics — <b data-q="low">Low</b><b data-q="medium">Medium</b><b data-q="high">High</b><b data-q="ultra">Ultra</b></div>
   </div>
 </div>
 
@@ -223,7 +233,16 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
-const B=48, VIEW=2, ROADHALF=6, GRAV=24, JUMP=8.2;
+const B=48, ROADHALF=6, GRAV=24, JUMP=8.2;
+let VIEW=2;
+let quality='medium';
+try{quality=localStorage.getItem('lastlight_gfx')||'medium'}catch(e){}
+const QUALITY={
+  low:{dpr:1,shadow:1024,ao:false,msaa:0,bloom:.2,view:1},
+  medium:{dpr:1.25,shadow:2048,ao:false,msaa:0,bloom:.32,view:2},
+  high:{dpr:1.5,shadow:3072,ao:true,msaa:2,bloom:.38,view:2},
+  ultra:{dpr:2,shadow:4096,ao:true,msaa:4,bloom:.42,view:2}
+};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const $=id=>document.getElementById(id);
 
@@ -703,10 +722,58 @@ function groundH(x,z){
   return h*clamp(Math.min(lx,B-lx,lz,B-lz)/7,0,1);
 }
 
+function buildComposer(){
+  const q=QUALITY[quality];
+  if(composer&&composer.dispose)composer.dispose();
+  composer=new EffectComposer(renderer);
+  if(renderer.capabilities.isWebGL2&&q.msaa>0){composer.renderTarget1.samples=q.msaa;composer.renderTarget2.samples=q.msaa}
+  composer.addPass(new RenderPass(scene,camera));
+  gtaoPass=null;
+  if(renderer.capabilities.isWebGL2&&q.ao){
+    try{
+      gtaoPass=new GTAOPass(scene,camera,innerWidth,innerHeight);
+      gtaoPass.output=GTAOPass.OUTPUT.Default;
+      gtaoPass.blendIntensity=.9;
+      gtaoPass.updateGtaoMaterial({radius:.4,distanceExponent:1.3,thickness:1,distanceFallOff:.5,scale:1.1,samples:12});
+      gtaoPass.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:8,rings:2,samples:12});
+      composer.addPass(gtaoPass);
+    }catch(e){gtaoPass=null}
+  }
+  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),q.bloom,.75,.82);
+  composer.addPass(bloomPass);
+  gradePass=new ShaderPass(GradeShader);
+  composer.addPass(gradePass);
+  composer.addPass(new OutputPass());
+  composer.setSize(innerWidth,innerHeight);
+  gradePass.uniforms.res.value.set(innerWidth,innerHeight);
+}
+
+function setQuality(q){
+  if(!QUALITY[q]||!renderer)return;
+  quality=q;
+  try{localStorage.setItem('lastlight_gfx',q)}catch(e){}
+  const Q=QUALITY[q];
+  renderer.setPixelRatio(Math.min(devicePixelRatio,Q.dpr));
+  renderer.setSize(innerWidth,innerHeight);
+  const shs=Q.shadow;
+  if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}
+  sun.shadow.mapSize.set(shs,shs);
+  VIEW=Q.view;
+  buildComposer();
+  if(running)updateChunks();
+  markQualityButtons();
+  toast('Graphics: '+q.toUpperCase());
+}
+function markQualityButtons(){
+  document.querySelectorAll('#gfxRow b,#gfxRowP b').forEach(b=>b.classList.toggle('sel',b.dataset.q===quality));
+}
+markQualityButtons();
+document.querySelectorAll('#gfxRow b,#gfxRowP b').forEach(b=>b.addEventListener('click',()=>setQuality(b.dataset.q)));
+
 function initThree(){
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
   renderer.setSize(innerWidth,innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+  renderer.setPixelRatio(Math.min(devicePixelRatio,QUALITY[quality].dpr));
   ANISO=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -723,7 +790,8 @@ function initThree(){
   hemi=new THREE.HemisphereLight(0xb8b2a0,0x3a352c,.9);scene.add(hemi);
   sun=new THREE.DirectionalLight(0xe8dcc0,1.6);
   sun.castShadow=true;
-  sun.shadow.mapSize.set(renderer.capabilities.isWebGL2?4096:2048,renderer.capabilities.isWebGL2?4096:2048);
+  const shs=QUALITY[quality].shadow;
+  sun.shadow.mapSize.set(shs,shs);
   sun.shadow.camera.left=-42;sun.shadow.camera.right=42;
   sun.shadow.camera.top=42;sun.shadow.camera.bottom=-42;
   sun.shadow.camera.far=260;sun.shadow.bias=-0.00022;sun.shadow.normalBias=.04;
@@ -744,29 +812,13 @@ function initThree(){
   dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xb0a890,size:.06,transparent:true,opacity:.45}));
   scene.add(dust);
   buildPlayerBody();
-  composer=new EffectComposer(renderer);
-  if(renderer.capabilities.isWebGL2){composer.renderTarget1.samples=4;composer.renderTarget2.samples=4}
-  composer.addPass(new RenderPass(scene,camera));
-  if(renderer.capabilities.isWebGL2){
-    gtaoPass=new GTAOPass(scene,camera,innerWidth,innerHeight);
-    gtaoPass.output=GTAOPass.OUTPUT.Default;
-    gtaoPass.blendIntensity=.9;
-    gtaoPass.updateGtaoMaterial({radius:.4,distanceExponent:1.3,thickness:1,distanceFallOff:.5,scale:1.1,samples:12});
-    gtaoPass.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:8,rings:2,samples:12});
-    composer.addPass(gtaoPass);
-  }
-  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.38,.75,.82);
-  composer.addPass(bloomPass);
-  gradePass=new ShaderPass(GradeShader);
-  composer.addPass(gradePass);
-  composer.addPass(new OutputPass());
+  buildComposer();
   addEventListener('resize',()=>{
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
     renderer.setSize(innerWidth,innerHeight);
     composer.setSize(innerWidth,innerHeight);
     gradePass.uniforms.res.value.set(innerWidth,innerHeight);
   });
-  gradePass.uniforms.res.value.set(innerWidth,innerHeight);
   clock=new THREE.Clock();
   animate();
 }
