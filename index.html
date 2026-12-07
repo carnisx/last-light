@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAST LIGHT — Post-Apocalyptic Survival</title>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="dmgflash"></div>
+  <div id="crosshair"></div>
+  <div id="hitmark"></div>
+  <div id="zwarn">⚠ Zombie nearby</div>
+  <div id="livpop"><div class="lt">House Livability</div><div class="lv">–</div></div>
+  <div id="interact"></div>
+  <div id="topinfo"></div>
+  <div id="hint">WASD move · SHIFT sprint · SPACE jump<br>LMB attack / break · RMB eat / place · E interact / loot / talk · R reload<br>TAB inventory + crafting · Sleep in sleeping bags at night · F flashlight · ESC pause</div>
+  <div id="toast"></div>
+  <div id="bars">
+    <div class="bar"><div class="fill" id="hpfill"></div><div class="blabel">Health</div></div>
+    <div class="bar" id="hgrow"><div class="fill" id="hgfill"></div><div class="blabel">Hunger</div></div>
+  </div>
+  <div id="hotbar"></div>
+</div>
+
+<div id="overlay"></div>
+<div id="inv"><h3>Inventory</h3><div id="invgrid"></div><div id="invhot"></div><div id="craft"><div class="ct">Crafting</div><div id="craftList"></div></div></div>
+<div id="cursorItem"><span class="ic"></span><span class="cnt"></span></div>
+<div id="sleepfade"></div>
+<div id="sandbox"><h3>Sandbox Menu</h3><p>Click an item to add it to your inventory. Press B to close.</p><div id="sbgrid"></div></div>
+
+<div id="titleScreen" class="screen">
+  <h1 class="logo">LAST LIGHT</h1>
+  <div class="tagline">The last intelligent human on Earth</div>
+  <div class="btn" id="btnPlay">Play</div>
+  <div class="btn" id="btnHow">How to Play</div>
+  <div id="gfxRow">Graphics — <b data-q="low">Low</b><b data-q="medium">Medium</b><b data-q="high">High</b><b data-q="ultra">Ultra</b></div>
+  <div id="loadmsg">Loading engine…</div>
+</div>
+
+<div id="howScreen" class="screen hidden">
+  <div class="panel">
+    <h2>How to Play</h2>
+    <p style="font-size:14px;line-height:2;color:#b0a890">
+      You are the last intelligent human on Earth. Explore a randomly generated, abandoned city.<br>
+      You start with <b style="color:#c04a30">nothing</b> — search houses for weapons, tools, food and medicine.<br>
+      Each house has a <b style="color:#d8a04a">livability rating from 1 to 10</b>: the higher the rating, the better the loot. Some houses are not empty…<br>
+      <b style="color:#d8a04a">Bare fists</b> can smash windows, debris — and even walls. Windows are low enough to climb through.<br>
+      The city has <b style="color:#d8a04a">districts</b>: residential streets, overgrown parks with hills, industrial yards and ruined downtown towers.<br><br>
+      <b style="color:#d8a04a">WASD</b> move · <b style="color:#d8a04a">SHIFT</b> sprint · <b style="color:#d8a04a">SPACE</b> jump · <b style="color:#d8a04a">Mouse</b> look<br>
+      <b style="color:#d8a04a">LMB</b> attack / use tool · <b style="color:#d8a04a">RMB</b> eat food / place block (sandbox)<br>
+      <b style="color:#d8a04a">E</b> loot containers · <b style="color:#d8a04a">TAB</b> inventory · <b style="color:#d8a04a">1–9 / wheel</b> hotbar<br>
+      <b style="color:#d8a04a">F</b> flashlight · <b style="color:#d8a04a">R</b> reload gun · <b style="color:#d8a04a">B</b> sandbox menu (sandbox only) · <b style="color:#d8a04a">ESC</b> pause<br><br>
+      Watch your health and hunger. Zombies are out there — sometimes.
+    </p>
+    <div class="btn small" id="btnHowBack">Back</div>
+  </div>
+</div>
+
+<div id="worldScreen" class="screen hidden">
+  <div class="panel">
+    <h2>Select World</h2>
+    <div id="worldList"></div>
+    <div style="margin-top:18px;text-align:center">
+      <div class="btn small" id="btnNewWorld">+ Create New World</div>
+      <div class="btn small" id="btnWorldBack">Back</div>
+    </div>
+  </div>
+</div>
+
+<div id="createScreen" class="screen hidden">
+  <div class="panel">
+    <h2>Create World</h2>
+    <label>World Name</label>
+    <input type="text" id="wname" maxlength="32" placeholder="e.g. Ash City" value="">
+    <label>World Seed (leave blank for random)</label>
+    <input type="text" id="wseed" maxlength="32" placeholder="random">
+    <label>Gamemode</label>
+    <div class="modes">
+      <div class="mode sel" data-m="survival"><b>Survival</b><span>The normal experience. Manage health and hunger. If you die, you respawn.</span></div>
+      <div class="mode" data-m="freeroam"><b>Free Roam</b><span>Pure exploration. You cannot die — hunger is disabled.</span></div>
+      <div class="mode" data-m="sandbox"><b>Sandbox</b><span>No death. Unlimited materials via the Sandbox menu (B). Build anything.</span></div>
+      <div class="mode" data-m="hardcore"><b>Hardcore</b><span>Survival with less max health. If you die, the world is lost forever.</span></div>
+    </div>
+    <div style="margin-top:22px;text-align:center">
+      <div class="btn small" id="btnCreateGo">Create World</div>
+      <div class="btn small" id="btnCreateBack">Back</div>
+    </div>
+  </div>
+</div>
+
+<div id="pauseScreen" class="screen hidden" style="background:rgba(5,4,3,.75)">
+  <div class="panel" style="min-width:380px;text-align:center">
+    <h2>Paused</h2>
+    <div class="btn" id="btnResume">Resume</div>
+    <div class="btn" id="btnSaveQuit">Save & Quit to Title</div>
+    <div id="gfxRowP">Graphics — <b data-q="low">Low</b><b data-q="medium">Medium</b><b data-q="high">High</b><b data-q="ultra">Ultra</b></div>
+  </div>
+</div>
+
+<div id="deathScreen" class="screen hidden" style="background:radial-gradient(ellipse at center,rgba(40,5,2,.92),rgba(8,2,1,.97))">
+  <h1 class="logo" style="letter-spacing:10px" id="deathTitle">YOU DIED</h1>
+  <div class="tagline" id="deathSub">The city claims another…</div>
+  <div class="btn" id="btnRespawn">Respawn</div>
+  <div class="btn" id="btnDeathQuit">Quit to Title</div>
+</div>
+
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
