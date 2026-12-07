@@ -94,6 +94,16 @@ input[type=text]:focus{border-color:#8a5a30}
 #zwarn{position:absolute;left:50%;top:22%;transform:translateX(-50%);color:#e05030;font-size:13px;letter-spacing:4px;text-transform:uppercase;text-shadow:0 0 8px rgba(200,40,10,.7);display:none}
 #loadmsg{font-size:13px;letter-spacing:4px;color:#8a6a4a;text-transform:uppercase;margin-top:24px;display:none;animation:pulse 1.2s infinite}
 @keyframes pulse{50%{opacity:.35}}
+#craft{margin-top:14px;padding-top:12px;border-top:1px solid #3a332a}
+#craft .ct{font-size:12px;letter-spacing:3px;color:#b89a5a;text-transform:uppercase;margin-bottom:8px}
+#craftList{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.recipe{background:#14120c;border:1px solid #3a352c;padding:7px 9px;font-size:11px;color:#cfcabb;cursor:pointer;line-height:1.5}
+.recipe:hover{border-color:#8a6a3a;background:#1c1810}
+.recipe.no{opacity:.42;cursor:default}
+.recipe.no:hover{border-color:#3a352c;background:#14120c}
+.recipe .rq{color:#8a8272;font-size:10px}
+.recipe .rq.ok{color:#7a9a5a}
+#sleepfade{position:fixed;inset:0;z-index:70;background:#000;opacity:0;pointer-events:none;transition:opacity 1.1s ease}
 ::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:#3a332a}
 </style>
 </head>
@@ -109,7 +119,7 @@ input[type=text]:focus{border-color:#8a5a30}
   <div id="livpop"><div class="lt">House Livability</div><div class="lv">–</div></div>
   <div id="interact"></div>
   <div id="topinfo"></div>
-  <div id="hint">WASD move · SHIFT sprint · SPACE jump<br>LMB attack/use · RMB eat / place · E interact · R reload<br>TAB inventory · B sandbox menu · F flashlight · ESC pause</div>
+  <div id="hint">WASD move · SHIFT sprint · SPACE jump<br>LMB attack / break · RMB eat / place · E interact / loot / talk · R reload<br>TAB inventory + crafting · Sleep in sleeping bags at night · F flashlight · ESC pause</div>
   <div id="toast"></div>
   <div id="bars">
     <div class="bar"><div class="fill" id="hpfill"></div><div class="blabel">Health</div></div>
@@ -119,8 +129,9 @@ input[type=text]:focus{border-color:#8a5a30}
 </div>
 
 <div id="overlay"></div>
-<div id="inv"><h3>Inventory</h3><div id="invgrid"></div><div id="invhot"></div></div>
+<div id="inv"><h3>Inventory</h3><div id="invgrid"></div><div id="invhot"></div><div id="craft"><div class="ct">Crafting</div><div id="craftList"></div></div></div>
 <div id="cursorItem"><span class="ic"></span><span class="cnt"></span></div>
+<div id="sleepfade"></div>
 <div id="sandbox"><h3>Sandbox Menu</h3><p>Click an item to add it to your inventory. Press B to close.</p><div id="sbgrid"></div></div>
 
 <div id="titleScreen" class="screen">
@@ -228,6 +239,7 @@ const ITEMS={
   shovel:{name:'Shovel',icon:'🥄',cat:'tool',dmg:12,range:2.7,rate:.7,use:'melee',pow:2,stack:1},
   flashlight:{name:'Flashlight',icon:'🔦',cat:'tool',dmg:4,range:2,rate:.8,use:'melee',stack:1},
   scrap:{name:'Scrap Metal',icon:'⚙️',cat:'mat',stack:99},
+  cloth:{name:'Scrap Cloth',icon:'🧵',cat:'mat',stack:99},
   wood:{name:'Wood',icon:'🪵',cat:'mat',stack:99},
   metal:{name:'Metal Parts',icon:'🔩',cat:'mat',stack:99},
   brick:{name:'Concrete Block',icon:'🧱',cat:'mat',stack:99,place:true},
@@ -236,7 +248,20 @@ const ITEMS={
   water:{name:'Water Bottle',icon:'🧴',cat:'food',hunger:15,stack:99},
   bandage:{name:'Bandage',icon:'🩹',cat:'food',heal:25,stack:99}
 };
-const SB_ITEMS=['pistol','knife','sword','axe','pickaxe','shovel','flashlight','scrap','wood','metal','brick','ammo','canned','water','bandage'];
+const SB_ITEMS=['pistol','knife','sword','axe','pickaxe','shovel','flashlight','scrap','cloth','wood','metal','brick','ammo','canned','water','bandage'];
+const RECIPES=[
+  {out:'bandage',n:1,req:{cloth:2}},
+  {out:'ammo',n:6,req:{scrap:3,metal:1}},
+  {out:'metal',n:1,req:{scrap:4}},
+  {out:'brick',n:2,req:{scrap:3}},
+  {out:'knife',n:1,req:{metal:2,wood:1}},
+  {out:'axe',n:1,req:{metal:3,wood:2}},
+  {out:'pickaxe',n:1,req:{metal:3,wood:2}},
+  {out:'shovel',n:1,req:{metal:2,wood:2}},
+  {out:'sword',n:1,req:{metal:4,wood:1}},
+  {out:'flashlight',n:1,req:{metal:2,scrap:3}},
+  {out:'pistol',n:1,req:{metal:8,scrap:6,wood:1}}
+];
 
 let world=null, worlds=[];
 try{worlds=JSON.parse(localStorage.getItem('lastlight_worlds')||'[]')}catch(e){worlds=[]}
@@ -253,6 +278,7 @@ let bodyGroup=null,pLegL=null,pLegR=null,stepAcc=0,swayX=0,swayY=0;
 let bloodParts=[],decals=[],tracers=[];
 let timeOfDay=.28, looted=new Set(), broken=new Set(), placed=new Map();
 let saveTimer=0, spawnTimer=0, inHouse=null;
+let survivors=[],sleepBusy=false;
 
 function makeTex(size,fn,rep=1){
   const c=document.createElement('canvas');c.width=c.height=size;
@@ -396,6 +422,9 @@ function buildTextures(){
       g.stroke();
     }
   },1);
+  for(const k of ['gunmetal','steel','grip','leather','flash']){
+    TEX[k].wrapS=TEX[k].wrapT=THREE.ClampToEdgeWrapping;
+  }
 }
 function std(o){const m=new THREE.MeshStandardMaterial(o);m.envMapIntensity=.35;return m}
 const MAT={};
@@ -412,6 +441,10 @@ function buildMaterials(){
   MAT.wood2=std({map:TEX.wood,bumpMap:TEX.wood,bumpScale:.04,color:0x8a705a,roughness:.85});
   MAT.metal=std({color:0x8a8f94,roughness:.4,metalness:.75});
   MAT.rust=std({color:0x8a5a34,roughness:.8,metalness:.3});
+  MAT.sleepbag=std({color:0x5a6248,roughness:.95});
+  MAT.pillow=std({color:0x9a9484,roughness:.95});
+  MAT.tent=std({color:0x6a5638,roughness:.95,side:THREE.DoubleSide});
+  MAT.ember=new THREE.MeshStandardMaterial({color:0x30100a,emissive:0xff6a20,emissiveIntensity:2.2,roughness:.7});
   MAT.glass=std({color:0x30404a,roughness:.12,metalness:.85,transparent:true,opacity:.72});
   MAT.interior=std({map:TEX.wood,color:0x8a7c68,roughness:.9});
   MAT.paper=std({color:0xb8b4a4,roughness:.85});
@@ -824,6 +857,16 @@ function makeContainer(group,colliders,containers,x,z,kind,rot,liv,id,y=0){
   return cont;
 }
 
+function makeSleepbag(group,x,z,id,rot,y=0){
+  const g=new THREE.Group();
+  const bag=addRBox(g,null,0,0,0,.82,.2,2.0,MAT.sleepbag,false,.09);
+  addRBox(g,null,0,.13,-.72,.58,.14,.4,MAT.pillow,false,.06);
+  g.position.set(x,y,z);g.rotation.y=rot||0;
+  group.add(g);
+  bag.userData.sleep={id};
+  return bag;
+}
+
 function furnishHouse(group,colliders,containers,breakables,hx,hz,w,d,liv,rng,ck,baseId){
   makeContainer(group,colliders,containers,hx-w/2+1.2,hz-d/2+1.2,'cabinet',0,liv,ck+':c'+baseId+'0');
   if(rng()<.8)makeContainer(group,colliders,containers,hx+w/2-1.3,hz-d/2+1.3,rng()<.5?'fridge':'crate',0,liv,ck+':c'+baseId+'1');
@@ -835,6 +878,7 @@ function furnishHouse(group,colliders,containers,breakables,hx,hz,w,d,liv,rng,ck
   if(liv>=5)addRBox(group,null,hx+w*.28,.78,hz-d*.05,.5,.16,.4,MAT.paper,false,.05);
   if(rng()<.55)makeContainer(group,colliders,containers,hx-w*.2,hz-d*.28,'shelf',0,liv,ck+':c'+baseId+'4');
   if(rng()<.45)makeContainer(group,colliders,containers,hx+w*.42,hz+d*.3,'wardrobe',Math.PI/2,liv,ck+':c'+baseId+'5');
+  if(liv>=4&&rng()<.55)makeSleepbag(group,hx-w*.32,hz-d*.05,ck+':sb'+baseId,(rng()-.5)*.5);
   if(rng()<.6)makeRubble(group,colliders,breakables,hx+(rng()-.5)*w*.5,hz+(rng()-.5)*d*.4,rng,ck+':f'+baseId);
   if(liv<=3&&rng()<.5)addBox(group,null,hx+(rng()-.5)*w*.5,0,hz+d*.1,.9,.9,.9,MAT.blood,false);
 }
@@ -1087,11 +1131,60 @@ function genDowntown(group,colliders,containers,spawns,breakables,cx,cz,inner,rn
   spawns.push(new THREE.Vector3(wx,0,wz-td/2-4));
 }
 
+function genSettlement(group,colliders,containers,spawns,breakables,fires,cx,cz,inner,ox,oz,rng,ck){
+  addBox(group,colliders,cx,-.02,cz,inner+.4,.12,inner+.4,MAT.sidewalk);
+  const names=['Ellie','Marcus','Ruth','Dmitri','Sana','Cole','Yara','Bennett'];
+  const fireX=cx+(rng()-.5)*6,fireZ=cz+(rng()-.5)*6;
+  for(let i=0;i<8;i++){
+    const a=i/8*Math.PI*2;
+    const st=addRBox(group,colliders,fireX+Math.cos(a)*.62,.09,fireZ+Math.sin(a)*.62,.3,.2,.24,MAT.concrete2,true,.05);
+    st.rotation.y=a;
+  }
+  const log1=addCyl(group,null,fireX,.14,fireZ,.07,1.0,MAT.charred,false);
+  log1.rotation.z=Math.PI/2;log1.rotation.y=rng()*3;
+  const log2=addCyl(group,null,fireX,.14,fireZ,.07,1.0,MAT.charred,false);
+  log2.rotation.z=Math.PI/2;log2.rotation.y=log1.rotation.y+1.2;
+  const ember=new THREE.Mesh(new THREE.ConeGeometry(.32,.75,7),MAT.ember);
+  ember.position.set(fireX,.42,fireZ);group.add(ember);
+  const fl=new THREE.PointLight(0xff7a30,2.4,15,1.6);
+  fl.position.set(fireX,1.1,fireZ);group.add(fl);
+  fires.push({light:fl,ember,phase:rng()*10});
+  const nH=2+Math.floor(rng()*2);
+  for(let i=0;i<nH;i++){
+    const w=8+rng()*5,d=8+rng()*4;
+    const ang=i/nH*Math.PI*2+rng();
+    const hx=fireX+Math.cos(ang)*(11+rng()*5),hz=fireZ+Math.sin(ang)*(11+rng()*5);
+    buildHouse(group,colliders,containers,breakables,spawns,houses,clamp(hx,ox+ROADHALF+w/2+2,ox+B-ROADHALF-w/2-2),clamp(hz,oz+ROADHALF+d/2+2,oz+B-ROADHALF-d/2-2),w,d,1+Math.floor(rng()*3),rng,ck+':s'+i,'s'+i,rng()<.5);
+  }
+  const nT=1+Math.floor(rng()*2);
+  for(let i=0;i<nT;i++){
+    const tx=fireX+(rng()-.5)*9,tz=fireZ+(rng()-.5)*9,ta=rng()*Math.PI;
+    const t1=new THREE.Mesh(new THREE.PlaneGeometry(2.6,2.2),MAT.tent);
+    t1.position.set(tx,1,tz);t1.rotation.y=ta;t1.rotation.x=-Math.PI/2.6;t1.castShadow=true;group.add(t1);
+    const t2=t1.clone();t2.rotation.x=Math.PI/2.6;t2.position.y=1;group.add(t2);
+    makeSleepbag(group,tx,tz,ck+':tent'+i,ta+Math.PI/2);
+  }
+  for(let i=0;i<2;i++)if(rng()<.8)makeContainer(group,colliders,containers,fireX+(rng()-.5)*10,fireZ+(rng()-.5)*10,rng()<.5?'crate':'shelf',rng()*3,6+Math.floor(rng()*4),ck+':sc'+i);
+  const nB=4+Math.floor(rng()*4);
+  for(let i=0;i<nB;i++){
+    const a=i/nB*Math.PI*2+rng()*.4;
+    const bx2=fireX+Math.cos(a)*(7+rng()*4),bz2=fireZ+Math.sin(a)*(7+rng()*4);
+    const bar=addRBox(group,colliders,bx2,.75,bz2,.22,1.5,2.2,MAT.wood2,true,.06);
+    bar.rotation.y=a+Math.PI/2;
+  }
+  const nS=2+Math.floor(rng()*2);
+  for(let i=0;i<nS;i++){
+    const sv=new Survivor(new THREE.Vector3(fireX+(rng()-.5)*7,0,fireZ+(rng()-.5)*7),names[Math.floor(rng()*names.length)]);
+    sv.chunk=ck;survivors.push(sv);
+  }
+  spawns.push(new THREE.Vector3(fireX+8,0,fireZ+8));
+}
+
 function genBlock(bx,bz){
   const ck=bx+','+bz;
   const rng=rngFor(world.seed,'blk:'+ck);
   const group=new THREE.Group();
-  const colliders=[],containers=[],spawns=[],breakables=[],houses=[];
+  const colliders=[],containers=[],spawns=[],breakables=[],houses=[],fires=[];
   const ox=bx*B,oz=bz*B;
   const inner=B-ROADHALF*2;
   const cx=ox+B/2,cz=oz+B/2;
@@ -1153,7 +1246,7 @@ function genBlock(bx,bz){
       if(rng()<.6)makeCar(group,colliders,cx+(rng()-.5)*20,oz+ROADHALF+3,rng()*6.28);
       if(rng()<.7)makeDeadTree(group,colliders,cx+(rng()-.5)*inner*.6,cz+(rng()-.5)*inner*.6,rng);
       spawns.push(new THREE.Vector3(cx,0,cz));
-    } else {
+    } else if(r<.965){
       const nc=1+Math.floor(rng()*3);
       for(let i=0;i<nc;i++)makeCar(group,colliders,cx+(rng()-.5)*(inner-8),cz+(rng()-.5)*(inner-8),rng()*6.28);
       makeRubble(group,colliders,breakables,cx+(rng()-.5)*10,cz+(rng()-.5)*10,rng,ck+':r0');
@@ -1165,6 +1258,8 @@ function genBlock(bx,bz){
         addCyl(group,colliders,cx+6,0,cz+6,.12,3.4,MAT.wood);
         addBox(group,null,cx+6,3.4,cz+6,3.4,.15,.5,MAT.wood2,false);
       }
+    } else {
+      genSettlement(group,colliders,containers,spawns,breakables,fires,cx,cz,inner,ox,oz,rng,ck);
     }
     }
   }
@@ -1200,6 +1295,7 @@ function updateChunks(){
     const [x,z]=k.split(',').map(Number);
     if(Math.abs(x-pbx)>VIEW+1||Math.abs(z-pbz)>VIEW+1){
       scene.remove(c.group);disposeGroup(c.group);chunks.delete(k);
+      survivors=survivors.filter(s=>{if(s.chunk===k){scene.remove(s.group);return false}return true});
     }
   }
 }
@@ -1495,6 +1591,82 @@ class Zombie{
   }
 }
 
+const SURV_LINES=['Stay by the fire, it\'s safer.','They come out after dark. Watch yourself.','You look half-starved, friend.','We barricaded what we could.','The city ain\'t what it was.','Keep your blade close.'];
+class Survivor{
+  constructor(pos,name){
+    this.name=name;this.home=pos.clone();this.target=pos.clone();this.wanderT=1+Math.random()*3;this.tradeCd=0;this.chunk=null;
+    const g=new THREE.Group();
+    const skin=std({color:new THREE.Color().setHSL(.07,.45,.42+Math.random()*.14),roughness:.65});
+    const jacket=std({color:new THREE.Color().setHSL(Math.random(),.28,.26+Math.random()*.14),roughness:.9});
+    const pants=std({color:new THREE.Color().setHSL(Math.random(),.12,.18+Math.random()*.08),roughness:.95});
+    const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.21,.48,4,10),jacket);
+    torso.position.y=1.18;torso.castShadow=true;g.add(torso);
+    const pack=new THREE.Mesh(new RoundedBoxGeometry(.3,.36,.16,1,.04),pants);
+    pack.position.set(0,1.26,-.22);pack.castShadow=true;g.add(pack);
+    const head=new THREE.Mesh(new THREE.SphereGeometry(.155,12,10),skin);
+    head.position.y=1.68;head.castShadow=true;g.add(head);
+    const hat=new THREE.Mesh(new THREE.CylinderGeometry(.19,.21,.05,10),pants);
+    hat.position.y=.1;head.add(hat);
+    const armL=new THREE.Mesh(new THREE.CapsuleGeometry(.055,.44,3,8),jacket);
+    armL.position.set(-.28,1.2,0);armL.rotation.x=.25;armL.castShadow=true;g.add(armL);
+    const armR=armL.clone();armR.position.x=.28;g.add(armR);
+    this.legL=new THREE.Mesh(new THREE.CapsuleGeometry(.072,.52,3,8),pants);
+    this.legL.position.set(-.11,.48,0);this.legL.castShadow=true;g.add(this.legL);
+    this.legR=this.legL.clone();this.legR.position.x=.11;g.add(this.legR);
+    g.position.copy(pos);g.rotation.y=Math.random()*6.28;
+    this.group=g;scene.add(g);
+  }
+  talk(){
+    const d=this.group.position.distanceTo(player.pos);
+    if(d>3){return}
+    this.group.lookAt(player.pos.x,this.group.position.y,player.pos.z);
+    if(this.tradeCd>0){toast(this.name+': '+SURV_LINES[Math.floor(Math.random()*SURV_LINES.length)]);return}
+    let have=0;
+    for(const s of inv)if(s&&s.id==='scrap')have+=s.count;
+    if(have>=4){
+      consume('scrap',4);
+      const gifts=[['ammo',8],['bandage',2],['canned',2],['cloth',3],['metal',2],['water',2]];
+      const pick=Math.random()<.22?['knife','axe','shovel','flashlight'][Math.floor(Math.random()*4)]:null;
+      if(pick){addItem(pick,1);toast(this.name+': "Good scrap. Take this '+ITEMS[pick].name+'."')}
+      else{const g2=gifts[Math.floor(Math.random()*gifts.length)];addItem(g2[0],g2[1]);toast(this.name+': "Fair trade." +'+ITEMS[g2[0]].name+' ×'+g2[1])}
+      this.tradeCd=25;
+      sfx('loot');
+    } else {
+      toast(this.name+': "Bring me 4 scrap metal and I\'ll trade you."');
+      sfx('hit');
+    }
+  }
+  update(dt){
+    this.tradeCd=Math.max(0,this.tradeCd-dt);
+    const d=this.group.position.distanceTo(player.pos);
+    const tgt=new THREE.Vector3();
+    if(d<5){
+      tgt.copy(player.pos).setY(0);
+      this.group.lookAt(player.pos.x,this.group.position.y,player.pos.z);
+    } else {
+      this.wanderT-=dt;
+      if(this.wanderT<=0){
+        this.wanderT=3+Math.random()*5;
+        this.target.set(this.home.x+(Math.random()-.5)*8,0,this.home.z+(Math.random()-.5)*8);
+      }
+      tgt.copy(this.target);
+      const to=tgt.clone().sub(this.group.position).setY(0);
+      if(to.length()>.4){
+        to.normalize();
+        this.group.position.addScaledVector(to,dt*1.15);
+        const ang=Math.atan2(-to.x,-to.z);
+        this.group.rotation.y+=(ang-this.group.rotation.y)*Math.min(1,dt*5);
+        const t=performance.now()/1000*3;
+        this.legL.rotation.x=Math.sin(t)*.4;
+        this.legR.rotation.x=-Math.sin(t)*.4;
+      } else {this.legL.rotation.x=0;this.legR.rotation.x=0}
+    }
+    const gh=groundH(this.group.position.x,this.group.position.z);
+    if(this.group.position.y<gh)this.group.position.y=gh;
+    return true;
+  }
+}
+
 function spawnTick(dt){
   spawnTimer-=dt;
   if(spawnTimer>0)return;
@@ -1518,6 +1690,7 @@ function rollLoot(kind,liv,rand){
   const n=3+Math.floor(rand()*3);
   let table=[
     ['scrap',5,1,4],['wood',4,1,3],['ammo',2+liv*.4,3,8],['canned',3,1,2],['water',3,1,2],
+    ['cloth',3+liv*.25,1,3],
     ['bandage',2,1,2],['metal',2,1,2],['brick',1,2,4],['flashlight',.8,1,1],
     ['knife',1.2,1,1],['axe',.8+liv*.1,1,1],['pickaxe',.7,1,1],['shovel',.7,1,1],
     ['sword',.5+liv*.1,1,1],['pistol',liv>=5?.25+liv*.07:.02,1,1]
@@ -1525,6 +1698,7 @@ function rollLoot(kind,liv,rand){
   if(kind==='fridge')table=table.map(t=>t[0]==='canned'||t[0]==='water'?[t[0],t[1]*3,t[2],t[3]+1]:t);
   if(kind==='toolbox')table=table.map(t=>['axe','pickaxe','shovel','metal','scrap'].includes(t[0])?[t[0],t[1]*2.5,t[2],t[3]]:t);
   if(kind==='safe')table=table.map(t=>['pistol','ammo','sword','bandage','metal'].includes(t[0])?[t[0],t[1]*3,t[2],t[3]+2]:t);
+  if(kind==='wardrobe'||kind==='shelf')table=table.map(t=>t[0]==='cloth'?[t[0],t[1]*3.5,t[2],t[3]+2]:t);
   for(let i=0;i<n;i++){
     let tot=0;for(const t of table)tot+=t[1];
     let r=rand()*tot,pick=table[0];
@@ -1581,14 +1755,42 @@ function breakObj(br,mesh){
 }
 
 function tryInteract(){
-  const hit=raycastAll(3.2);
+  for(const s of survivors){
+    if(s.group.position.distanceTo(player.pos)<3){s.talk();return}
+  }
+  const hit=raycastAll(3.4);
   if(!hit)return;
   let o=hit.object;
   while(o){
     if(o.userData.container){lootContainer(o.userData.container);return}
-    if(o.userData.breakable){breakObj(o.userData.breakable,o.object);return}
+    if(o.userData.breakable){breakObj(o.userData.breakable,o);return}
+    if(o.userData.sleep){trySleep();return}
     o=o.parent;
   }
+}
+
+function trySleep(){
+  if(sleepBusy)return;
+  const night=timeOfDay<.24||timeOfDay>.76;
+  if(!night){toast('You can only sleep at night');return}
+  for(const z of zombies){
+    if(!z.dead&&z.group.position.distanceTo(player.pos)<14){toast('Too dangerous — zombies nearby');return}
+  }
+  sleepBusy=true;
+  const fade=$('sleepfade');
+  fade.style.opacity=1;
+  sfx('reload');
+  setTimeout(()=>{
+    timeOfDay=.27;world.day++;
+    player.hp=Math.min(player.maxhp,player.hp+25);
+    player.hunger=Math.max(0,player.hunger-8);
+    for(const z of zombies){scene.remove(z.group)}
+    zombies=[];
+    saveGame();
+    toast('You slept until morning — Day '+world.day);
+    fade.style.opacity=0;
+    setTimeout(()=>{sleepBusy=false},1200);
+  },1200);
 }
 
 function reloadGun(){
@@ -1652,7 +1854,7 @@ function attack(){
   if(hit){
     let o=hit.object;
     while(o){
-      if(o.userData.breakable){breakObj(o.userData.breakable,o.object);break}
+      if(o.userData.breakable){breakObj(o.userData.breakable,o);break}
       o=o.parent;
     }
   }
@@ -2029,6 +2231,46 @@ function renderInv(){
   }
   for(let j=0;j<grid.children.length;j++)fillSlot(grid.children[j],inv[9+j]);
   for(let j=0;j<9;j++)fillSlot(hot.children[j],inv[j]);
+  renderCraft();
+}
+
+function countItem(id){
+  let n=0;for(const s of inv)if(s&&s.id===id)n+=s.count;
+  return n;
+}
+function canCraft(r){
+  for(const id in r.req)if(countItem(id)<r.req[id])return false;
+  return true;
+}
+function renderCraft(){
+  const list=$('craftList');
+  if(!list.dataset.built){
+    list.dataset.built=1;
+    for(const r of RECIPES){
+      const d=document.createElement('div');
+      d.className='recipe';
+      d.addEventListener('click',()=>craftItem(r));
+      list.appendChild(d);
+    }
+  }
+  RECIPES.forEach((r,i)=>{
+    const d=list.children[i];
+    const ok=canCraft(r);
+    d.classList.toggle('no',!ok);
+    const req=Object.entries(r.req).map(([id,n])=>{
+      const have=countItem(id);
+      return '<span class="'+(have>=n?'ok':'')+'" style="'+(have>=n?'color:#7a9a5a':'color:#a05a48')+'">'+ITEMS[id].icon+' '+have+'/'+n+'</span>';
+    }).join(' + ');
+    d.innerHTML='<div>'+ITEMS[r.out].icon+' <b>'+ITEMS[r.out].name+(r.n>1?' ×'+r.n:'')+'</b></div><div class="rq">'+req+'</div>';
+  });
+}
+function craftItem(r){
+  if(!canCraft(r)){toast('Not enough materials');return}
+  for(const id in r.req)consume(id,r.req[id]);
+  addItem(r.out,r.n);
+  toast('Crafted '+ITEMS[r.out].name+(r.n>1?' ×'+r.n:''));
+  sfx('reload');
+  renderInv();
 }
 function slotClick(i){
   const s=inv[i];
@@ -2174,6 +2416,8 @@ function startWorld(w){
   player.dead=false;player.vel.set(0,0,0);
   for(const z of zombies)scene.remove(z.group);
   zombies=[];
+  for(const s of survivors)scene.remove(s.group);
+  survivors=[];
   for(const d of decals)scene.remove(d.m);
   for(const b of bloodParts)scene.remove(b.m);
   for(const t of tracers)scene.remove(t.l);
@@ -2235,6 +2479,12 @@ function animate(){
     updateChunks();
     spawnTick(dt);
     zombies=zombies.filter(z=>z.update(dt));
+    survivors=survivors.filter(s=>s.update(dt));
+    for(const c of chunks.values())for(const f of c.fires||[]){
+      const n=performance.now()/1000;
+      f.light.intensity=2.1+Math.sin(n*9+f.phase)*.5+Math.sin(n*23+f.phase*2)*.35;
+      f.ember.scale.setScalar(1+Math.sin(n*11+f.phase)*.12);
+    }
     updateViewWeapon(dt);
     updateFX(dt);
     if(muzzleT>0){muzzleT-=dt;if(muzzleT<=0)muzzleLight.intensity=0}
@@ -2249,22 +2499,30 @@ function animate(){
     saveTimer+=dt;
     if(saveTimer>20){saveTimer=0;saveGame()}
     updateHUD();
-    const hit=raycastAll(3.2);
+    const hit=raycastAll(3.4);
     const inter=$('interact');
+    let svLabel=null;
+    for(const s of survivors)if(s.group.position.distanceTo(player.pos)<3){svLabel='<b>E</b> — Talk to '+s.name+' (4 scrap = trade)';break}
     if(hit&&!invOpen&&!sbOpen){
-      let o=hit.object,label=null;
+      let o=hit.object,label=svLabel;
       while(o){
         if(o.userData.container){
           const c=o.userData.container;
-          label='<b>E</b> — Search '+(c.kind==='fridge'?'refrigerator':c.kind)+(c.looted?' (empty)':'')+' · livability '+c.liv+'/10';
+          if(!label)label='<b>E</b> — Search '+(c.kind==='fridge'?'refrigerator':c.kind)+(c.looted?' (empty)':'')+' · livability '+c.liv+'/10';
           break;
         }
-        if(o.userData.breakable){label='<b>E</b> — Break '+(o.userData.breakable.label||'debris');break}
+        if(o.userData.breakable){if(!label)label='<b>E</b> — Break '+(o.userData.breakable.label||'debris');break}
+        if(o.userData.sleep){
+          const night=timeOfDay<.24||timeOfDay>.76;
+          if(!label)label='<b>E</b> — Sleep'+(night?'':' (night only)');
+          break;
+        }
         o=o.parent;
       }
       if(label){inter.innerHTML=label;inter.style.display='block'}
       else inter.style.display='none';
-    } else inter.style.display='none';
+    } else if(svLabel){inter.innerHTML=svLabel;inter.style.display='block'}
+    else inter.style.display='none';
     let inH=null;
     for(const c of chunks.values())for(const h of c.houses){
       if(player.pos.x>h.min.x&&player.pos.x<h.max.x&&player.pos.z>h.min.z&&player.pos.z<h.max.z&&player.pos.y<h.max.y){inH=h;break}
@@ -2349,6 +2607,8 @@ $('btnRespawn').addEventListener('click',()=>{
   player.pos.set(0,0,0);player.vel.set(0,0,0);
   for(const z of zombies)scene.remove(z.group);
   zombies=[];
+  for(const s of survivors)scene.remove(s.group);
+  survivors=[];
   showScreen(null);
   renderer.domElement.requestPointerLock();
   toast('You wake up at the crossroads…');
